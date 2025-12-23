@@ -2,6 +2,7 @@ import requests
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from typing import Optional, Dict, List, Any
 from fastapi.responses import JSONResponse
+import uuid
 from app.services.gemini_service import generate_product_text
 from app.services.elevenlabs_service import generate_voice_from_text
 from app.models.request_models import ProductTextRequest, SyncedNarrationRequest, AudioProcessRequest
@@ -9,12 +10,18 @@ from app.models.dom_event_models import RecordingSession, ProcessRecordingRespon
 from app.services.dom_event_service import process_dom_events, extract_text_from_events, group_events_by_step
 from app.services.synced_narration_service import generate_synced_narration, generate_step_by_step_narration
 import os
+from fastapi.staticfiles import StaticFiles
 import time
 from pathlib import Path
 
 NODE_SERVER_URL = os.getenv("NODE_SERVER_URL")  
 
 app = FastAPI(title="ProductAI Backend", version="2.0.0")
+
+OUTPUT_DIR = Path("outputs")
+OUTPUT_DIR.mkdir(exist_ok=True)
+
+app.mount("/outputs", StaticFiles(directory="outputs"), name="outputs")
 
 
 @app.post("/audio-full-process")
@@ -174,3 +181,24 @@ async def process_recording(
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to process recording: {str(e)}")
+
+
+
+@app.post("/tts")
+async def text_to_speech(payload: dict):
+    text = payload["text"]
+
+    audio_bytes = generate_voice_from_text(text)
+
+    output_dir = Path("outputs")
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    output_path = output_dir / f"{uuid.uuid4()}.mp3"
+    with open(output_path, "wb") as f:
+        f.write(audio_bytes)
+
+    return {
+        "success": True,
+        "audioUrl": f"http://localhost:8000/outputs/{output_path.name}"
+    }
+
